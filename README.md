@@ -1,0 +1,55 @@
+# Tapo Lamp for WM Keyboard
+
+Control one Tapo L530-series Wi-Fi bulb from a WM Keyboard panel or use a flick to toggle it. **Experimental:** targets KLAP v2, tested with a simulated bulb. Physical control has not yet been verified. This is an independent project.
+
+The panel reads the power state, brightness, white temperature and color. Choose Night, Read or Daylight, apply custom brightness, Kelvin or HSV values, or select presets and effects reported by the bulb. It does not run Tapo cloud shortcuts, scenes or schedules.
+
+## Setup
+
+1. In Termux on the same Android phone, install Python 3.11+ and the bridge:
+
+   ```sh
+   pkg install git python python-cryptography
+   git clone https://github.com/gogamid/wm-tapo
+   cd wm-tapo
+   python -m venv --system-site-packages .venv
+   AIOHTTP_NO_EXTENSIONS=1 YARL_NO_EXTENSIONS=1 MULTIDICT_NO_EXTENSIONS=1 FROZENLIST_NO_EXTENSIONS=1 PROPCACHE_NO_EXTENSIONS=1 .venv/bin/python -m pip install -r requirements.txt
+   ```
+
+2. Connect to the bulb's Wi-Fi network. Find the bulb's IPv4 address in your router or Tapo device information. Replace `BULB_IP`:
+
+   ```sh
+   .venv/bin/python bridge.py --setup BULB_IP
+   ```
+
+   Enter your TP-Link ID email and password **in Termux only**. Setup reads the lamp state before saving anything. If authentication fails, check whether your firmware requires Third-Party Compatibility in Tapo. After setup, leave the bridge running. Restart it with `.venv/bin/python bridge.py`. Use Ctrl+C to stop.
+
+3. [Download Tapo Lamp](https://raw.githubusercontent.com/gogamid/wm-tapo/main/plugins/tapo-lamp.wmplugin) and open it with WM Keyboard (Python API 5). Alternatively, add this repository URL under Addons:
+
+   ```
+   https://raw.githubusercontent.com/gogamid/wm-tapo/main/wmkeyboard-repo.json
+   ```
+
+4. In the plugin settings, allow Network, Local network and Storage. Enter the **bridge URL** printed in Termux (the phone, not the bulb), including `http://` and port, and its **bridge key**. Open the panel to read the current state.
+5. To toggle on a flick, enable **Toggle on open and close** and assign **Tapo Lamp** as the plugin action for a key gesture. Every opening now toggles the lamp. Disable that setting in the plugin manager to get the panel back.
+
+## How it works
+
+WM filters outgoing Cookie headers. The Termux bridge uses python-kasa for the authenticated bulb session. The plugin signs each command with a single-use challenge. The HTTP listener binds to the phone's Wi-Fi IPv4 address and accepts only requests from that same address. No cloud service or ADB connection is needed during use.
+
+The bridge saves an authentication-equivalent KLAP digest, bulb address, device ID and random bridge key in `~/.config/wm-tapo/config.json`. Keep it private. The plugin stores just the bridge key as a secret and the URL as a host setting. Rerunning setup rotates the key. To remove pairing, stop the bridge and delete that config file.
+
+If the phone changes IP, restart the bridge and update the URL. If the bulb changes IP, rerun setup. DHCP reservations help. If Android stops Termux, restart the bridge. After a timeout, refresh before toggling again.
+
+## Development
+
+With the bridge environment active and WM Keyboard's `wmpy` installed:
+
+```sh
+python -m unittest -v
+wmpy check tapo-lamp
+wmpy test tapo-lamp
+wmpy pack tapo-lamp -o plugins/tapo-lamp.wmplugin --entry-json
+```
+
+Keep the add-on index in sync with the emitted entry. The tests use mock data, no account or physical bulb.

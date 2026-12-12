@@ -1,0 +1,24 @@
+{
+  "format": "wmkeyboard-repo",
+  "version": 1,
+  "repo": {
+    "id": "io.github.gogamid.wmtapo",
+    "name": "WM Tapo",
+    "author": "gogamid",
+    "homepage": "https://github.com/gogamid/wm-tapo",
+    "description": "Local Tapo lamp controls for WM Keyboard. Requires the Termux bridge."
+  },
+  "addons": [
+    {
+      "id": "tapo-lamp",
+      "type": "plugin",
+      "name": "Tapo Lamp",
+      "version": "0.1.0",
+      "author": "gogamid",
+      "description": "Control a Tapo L530 over Wi-Fi. Requires the WM Tapo bridge in Termux. Optional toggle on open.",
+      "path": "plugins/tapo-lamp.wmplugin",
+      "sha256": "d8d307bb48c2689bc711dd48ceb3323b2bd8cbf341ff856297cf667ecf24c9e1",
+      "sizeBytes": 1863
+    }
+  ]
+}
