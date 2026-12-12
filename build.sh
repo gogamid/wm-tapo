@@ -13,7 +13,7 @@ java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 28 --lib "$ANDROID_JAR" \
     --output "$work" "$work"/classes/io/github/gogamid/lamp/*.class
 aapt2 compile --dir android/res -o "$work/res.zip"
 aapt2 link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml \
-    --version-code 5 --version-name 1.3 -o "$work/base.apk" "$work/res.zip"
+    --version-code 6 --version-name 1.4 -o "$work/base.apk" "$work/res.zip"
 zip -jq "$work/base.apk" "$work/classes.dex"
 apksigner sign --ks "$KEYSTORE" --ks-pass "file:$PASS_FILE" \
     --out build/Lamp-Shortcut.apk "$work/base.apk"

@@ -8,7 +8,9 @@ Toggle one Tapo L530-series Wi-Fi lamp from Android or WM Keyboard. Runs on the 
 2. Tap **Toggle Lamp** to switch it, or **Refresh** to check its state.
 3. In WM Keyboard, add **Custom buttons → App shortcut → Lamp Shortcut**. Assign **Toggle Lamp** to your preferred button or gesture.
 
-The app uses network access to contact the local address you enter. It verifies the bulb's identity before switching it. It saves the address, device ID and an authentication-equivalent digest in private app storage, not your email or password. Clear app data to forget the pairing. If your router changes the lamp's address, tap **Refresh**, then **Pair again** and recreate the shortcut.
+If the saved address stops working, the app automatically searches the local network for the paired bulb. Hold **Refresh** to search manually. Discovery uses a TP-Link UDP broadcast on port 20002; guest networks and client isolation may block it. The app verifies the authenticated device ID before saving a new address or switching the lamp. The WM shortcut stays valid.
+
+The app saves the address, device ID, MAC address and an authentication-equivalent digest in private app storage, not your email or password. Clear app data to forget the pairing.
 
 Each toggle reads the current power state, then sends one explicit power command and checks the signed acknowledgment. The app reuses its authenticated session while Android keeps the process alive. Only reads can retry after a stale session.
 

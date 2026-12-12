@@ -125,14 +125,14 @@ public class Setup extends Activity {
                 refresh.setEnabled(true);
                 repair.setVisibility(state == null ? Button.VISIBLE : Button.GONE);
             }
-            void run(boolean toggle) {
+            void run(boolean toggle, boolean find) {
                 power.setEnabled(false);
                 refresh.setEnabled(false);
                 repair.setVisibility(Button.GONE);
-                status.setText(toggle ? "Switching…" : "Connecting…");
+                status.setText(find ? "Finding lamp…" : toggle ? "Switching…" : "Connecting…");
                 Lamp.worker.execute(() -> {
                     try {
-                        boolean on = Lamp.run(Setup.this, toggle);
+                        boolean on = find ? Lamp.find(Setup.this) : Lamp.run(Setup.this, toggle);
                         runOnUiThread(() -> update(on));
                     } catch (Exception e) {
                         runOnUiThread(() -> update(null));
@@ -141,9 +141,10 @@ public class Setup extends Activity {
             }
         }
         Control control = new Control();
-        power.setOnClickListener(v -> control.run(true));
-        refresh.setOnClickListener(v -> control.run(false));
-        if (known == null) control.run(false);
+        power.setOnClickListener(v -> control.run(true, false));
+        refresh.setOnClickListener(v -> control.run(false, false));
+        refresh.setOnLongClickListener(v -> { control.run(false, true); return true; });
+        if (known == null) control.run(false, false);
         else control.update(known);
     }
 

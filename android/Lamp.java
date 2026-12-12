@@ -21,7 +21,7 @@ final class Lamp {
     // All session state and sequence numbers belong to this single worker.
     static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static Lamp session;
-    private String address, cookie, device;
+    private String address, cookie, device, mac;
     private byte[] key, iv, sig;
     private int sequence;
 
@@ -37,7 +37,13 @@ final class Lamp {
                 .put("digest",Base64.encodeToString(digest, Base64.NO_WRAP));
         Lamp candidate = new Lamp(config);
         boolean on = candidate.power();
-        config.put("device",candidate.device);
+        config.put("device",candidate.device).put("mac",candidate.mac);
+        save(context, config);
+        session = candidate;
+        return on;
+    }
+
+    private static void save(Context context, JSONObject config) throws IOException {
         AtomicFile file = new AtomicFile(file(context));
         FileOutputStream out = file.startWrite();
         try {
@@ -47,8 +53,6 @@ final class Lamp {
             file.failWrite(out);
             throw e;
         }
-        session = candidate;
-        return on;
     }
 
     static boolean run(Context context, boolean toggle) throws Exception {
@@ -70,20 +74,53 @@ final class Lamp {
     }
 
     private static boolean currentPower(Context context) throws Exception {
+        boolean unreachable = false;
         if (session != null) {
             try {
                 return session.power();
-            } catch (IOException | GeneralSecurityException stale) {
+            } catch (IOException | GeneralSecurityException | org.json.JSONException stale) {
                 // A bulb restart or expired session may require a new handshake.
+                unreachable = stale instanceof SocketTimeoutException || stale instanceof NoRouteToHostException;
                 session = null;
             }
         }
+        JSONObject saved = load(context);
+        if (!unreachable) {
+            try {
+                Lamp candidate = new Lamp(saved);
+                boolean on = candidate.power();
+                if (!saved.has("mac") && !candidate.mac.isEmpty())
+                    save(context, saved.put("mac", candidate.mac));
+                session = candidate;
+                return on;
+            } catch (IOException | GeneralSecurityException | org.json.JSONException unavailable) {
+                // The old IP may now belong to a different device.
+            }
+        }
+        return rediscover(context, saved);
+    }
+
+    private static JSONObject load(Context context) throws Exception {
         try (FileInputStream in = new AtomicFile(file(context)).openRead()) {
             JSONObject saved = new JSONObject(new String(read(in), StandardCharsets.UTF_8));
             if (saved.getString("device").isEmpty()) throw new IOException("Missing lamp ID");
-            session = new Lamp(saved);
+            return saved;
         }
-        return session.power();
+    }
+
+    static boolean find(Context context) throws Exception {
+        return rediscover(context, load(context));
+    }
+
+    private static boolean rediscover(Context context, JSONObject saved) throws Exception {
+        String host = Discovery.find(saved);
+        boolean moved = !host.equals(saved.getString("host"));
+        Lamp candidate = new Lamp(saved.put("host",host));
+        boolean on = candidate.power(); // Signed reply, exact paired ID, and expected model.
+        if (moved || !saved.has("mac")) save(context, saved.put("mac",candidate.mac));
+        session = candidate;
+        android.util.Log.d("LampShortcut", "Rediscovery verified; changed=" + moved);
+        return on;
     }
 
     private static byte[] read(InputStream in) throws IOException {
@@ -156,6 +193,7 @@ final class Lamp {
         if (id.isEmpty() || (!device.isEmpty() && !device.equals(id)) || !info.getString("model").startsWith("L530"))
             throw new IOException("Wrong lamp");
         device=id;
+        mac=info.optString("mac");
         return info.getBoolean("device_on");
     }
 
