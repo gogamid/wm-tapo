@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.gogamid.lamp">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+    <queries><package android:name="com.tplink.iot"/></queries>
+    <application android:label="Lamp Shortcut" android:allowBackup="false"
+        android:icon="@drawable/lamp" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".Setup" android:exported="true" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_SHORTCUT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".Toggle" android:exported="true" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+    </application>
+</manifest>
