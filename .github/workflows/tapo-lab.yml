@@ -1,0 +1,36 @@
+name: WM Tapo Lab
+on:
+  workflow_dispatch:
+  push:
+    paths: ['wm-session.patch', '.github/workflows/tapo-lab.yml']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: wasi-master/wmkeyboard
+          ref: 8fec63065cfb119b59cfb3848b82443821103695
+          path: keyboard
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Apply local session support and build side-by-side APK
+        working-directory: keyboard
+        run: |
+          git apply ../wm-session.patch
+          ./gradlew :app:assembleEnDebug --stacktrace --max-workers=3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WM-Tapo-Lab
+          path: keyboard/app/build/outputs/apk/en/debug/*.apk
+          if-no-files-found: error
