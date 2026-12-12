@@ -2,11 +2,11 @@
 
 ## Just a toggle? No Termux required
 
-[Download Lamp Shortcut for Android](https://github.com/gogamid/wm-tapo/releases/download/shortcut-1.0/Lamp-Shortcut.apk). This standalone helper uses Tapo's Single Shortcut widget. It declares no Android permissions and needs no WM plugin, bridge, background service or separate login.
+[Download Lamp Shortcut for Android](https://github.com/gogamid/wm-tapo/releases/download/shortcut-1.1/Lamp-Shortcut.apk). This standalone helper uses Tapo's Single Shortcut widget. It declares no Android permissions and needs no WM plugin, bridge, background service or separate login.
 
 1. Install the APK and keep the Tapo app signed in with your **Toggle Lamp** shortcut configured.
 2. In WM Keyboard search for **Custom buttons**, add an **App shortcut**, and choose **Lamp Shortcut** from the apps that create shortcuts.
-3. Choose the Tapo widget, allow the widget binding and pick **Toggle Lamp**. Check the preview and press **Use this shortcut**. Assign that button to your toolbar or gesture.
+3. Allow the widget binding, tap the empty widget and pick **Toggle Lamp**. If the preview already shows the right lamp, just press **Use this shortcut**. Assign that button to your toolbar or gesture.
 
 The helper hosts its own copy of the widget. Choosing a different widget invalidates old buttons. This build is experimental: widget configuration and button dispatch need testing on your phone. The `android/` directory contains the helper source.
 
