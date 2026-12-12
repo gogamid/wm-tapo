@@ -1,5 +1,7 @@
 # Lamp Shortcut
 
+Looking for the experimental **WM Keyboard Tapo Local plugin**? See [the session build and plugin guide](tapo-local.md). It requires a separate keyboard build.
+
 Toggle one Tapo L530-series Wi-Fi lamp from Android or WM Keyboard. Runs on the phone and talks directly to the bulb using KLAP v2. No background service, widget, Termux or keyboard plugin.
 
 [Download the Android APK](https://github.com/gogamid/wm-tapo/releases/latest/download/Lamp-Shortcut.apk)
