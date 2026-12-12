@@ -1,4 +1,4 @@
-from wm import plugin, ui, http
+from wm import plugin, ui, http, secrets
 import hmac
 
 state = plugin.state(lamp=None, error="", brightness=50, hue=30, saturation=100, kelvin=3000)
@@ -8,18 +8,33 @@ def send(command):
     state.error = ""
     try:
         url = plugin.settings.get("server")
-        key = plugin.settings.get("token")
-        if not url or not key:
-            state.error = "Run the Termux bridge, then enter its URL and key in Settings."
+        if not url:
+            state.error = "Paste the pairing address from Termux in Settings."
             return
-        url = url.strip().rstrip("/")
-        if "://" not in url:
-            url = "http://" + url
+        parts = url.strip().removeprefix("http://").rstrip("/").split("/")
+        host = parts[0].removesuffix(":17748")
+        if len(host.split(".")) != 4 or not all(p.isdigit() for p in host.split(".")):
+            state.error = "Use the pairing address printed by Termux."
+            return
+        url = "http://" + host + ":17748"
+        ticket = parts[1] if len(parts) == 2 else ""
+        key = secrets.get("token")
         nonce = http.get(url + "/challenge", timeout=3).raise_for_status().json()["nonce"]
+        if ticket and ticket != secrets.get("last"):
+            pairing = http.post(url + "/pair", data=ticket, timeout=3)
+            if pairing.status_code == 403:
+                state.error = "Pairing expired. Run tapo-pair in Termux for a new address."
+                return
+            key = pairing.raise_for_status().json()["key"]
+            secrets.set("token", key)
+            secrets.set("last", ticket)
+        if not key:
+            state.error = "Enter the complete pairing address from Termux."
+            return
         mac = hmac.new(key.strip().encode(), (nonce + ":" + command).encode(), "sha256").hexdigest()
         reply = http.post(url + "/lamp", json={"nonce":nonce, "command":command, "mac":mac}, timeout=14)
         if reply.status_code == 403:
-            state.error = "Check your bridge key."
+            state.error = "Run tapo-pair in Termux for a new address."
             return
         lamp = reply.raise_for_status().json()
         if "error" in lamp:
@@ -34,8 +49,8 @@ def send(command):
         if plugin.settings.get("quick") and command == "toggle":
             ui.toast("Lamp on" if lamp["on"] else "Lamp off")
             plugin.close()
-    except PermissionError:
-        state.error = "Allow Network, Local network and Storage in Settings."
+    except PermissionError as error:
+        state.error = "Tools → Plugins → Allow risky permissions. Then grant Network and Local network to Tapo Lamp. " + str(error)
     except Exception as error:
         state.error = "Check Wi-Fi and the Termux bridge. " + type(error).__name__
 

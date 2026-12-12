@@ -13,12 +13,12 @@
       "id": "tapo-lamp",
       "type": "plugin",
       "name": "Tapo Lamp",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": "gogamid",
       "description": "Control a Tapo L530 over Wi-Fi. Requires the WM Tapo bridge in Termux. Optional toggle on open.",
       "path": "plugins/tapo-lamp.wmplugin",
-      "sha256": "d8d307bb48c2689bc711dd48ceb3323b2bd8cbf341ff856297cf667ecf24c9e1",
-      "sizeBytes": 1863
+      "sha256": "009900fa24aa017412d29c54e9b6a47e9a5c67c0f6da7f4501a148bded8ee673",
+      "sizeBytes": 2132
     }
   ]
 }

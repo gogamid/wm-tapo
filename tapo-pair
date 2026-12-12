@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/sh
+set -eu
+cd "$HOME/wm-tapo"
+exec .venv/bin/python bridge.py --pair

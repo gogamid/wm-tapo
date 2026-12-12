@@ -1,4 +1,6 @@
 import hmac
+import tempfile
+from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 from aiohttp.test_utils import TestClient, TestServer
@@ -6,6 +8,15 @@ import bridge
 
 
 class LampTest(IsolatedAsyncioTestCase):
+    async def test_one_use(self):
+        app = bridge.application({"key":"example"}, "127.0.0.1")
+        with tempfile.TemporaryDirectory() as d, patch.object(bridge, "PAIRING", Path(d)/"ticket.json"):
+            bridge.save(bridge.PAIRING, dict(code="abc", expires=bridge.time.time()+30, tries=5))
+            async with TestClient(TestServer(app)) as c:
+                self.assertEqual((await c.post("/pair", data="wrong")).status, 403)
+                self.assertEqual(await (await c.post("/pair", data="abc")).json(), {"key":"example"})
+                self.assertEqual((await c.post("/pair", data="abc")).status, 403)
+
     async def test_toggle_only_once(self):
         light = Mock(hsv=(10, 70, 50), color_temp=0)
         dev = Mock(device_id="lamp", is_on=False, modules={bridge.Module.Light: light},

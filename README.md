@@ -22,7 +22,7 @@ The panel reads the power state, brightness, white temperature and color. Choose
    .venv/bin/python bridge.py --setup BULB_IP
    ```
 
-   Enter your TP-Link ID email and password **in Termux only**. Setup reads the lamp state before saving anything. If authentication fails, check whether your firmware requires Third-Party Compatibility in Tapo. After setup, leave the bridge running. Restart it with `.venv/bin/python bridge.py`. Use Ctrl+C to stop.
+   Enter your TP-Link ID email and password **in Termux only**. Setup reads the lamp state before saving anything. If authentication fails, check whether your firmware requires Third-Party Compatibility in Tapo. Copy the one-use pairing address. Leave the bridge running or use the service below. Restart it with `.venv/bin/python bridge.py`. Use Ctrl+C to stop.
 
 3. [Download Tapo Lamp](https://raw.githubusercontent.com/gogamid/wm-tapo/main/plugins/tapo-lamp.wmplugin) and open it with WM Keyboard (Python API 5). Alternatively, add this repository URL under Addons:
 
@@ -30,14 +30,29 @@ The panel reads the power state, brightness, white temperature and color. Choose
    https://raw.githubusercontent.com/gogamid/wm-tapo/main/wmkeyboard-repo.json
    ```
 
-4. In the plugin settings, allow Network, Local network and Storage. Enter the **bridge URL** printed in Termux (the phone, not the bulb), including `http://` and port, and its **bridge key**. Open the panel to read the current state.
+4. In **Tools → Plugins**, enable **Allow risky permissions**. Grant **Network** and **Local network** to Tapo Lamp only. Paste the **pairing address** into its one field. Open the panel to connect. The address expires after 30 minutes or one use. To get a new one, run `.venv/bin/python bridge.py --pair` in a second session. After pairing, you can leave the address as is.
 5. To toggle on a flick, enable **Toggle on open and close** and assign **Tapo Lamp** as the plugin action for a key gesture. Every opening now toggles the lamp. Disable that setting in the plugin manager to get the panel back.
+
+## Optional Termux service
+
+With termux-services installed and running, from `~/wm-tapo` after setup, stop the foreground bridge with Ctrl+C and run:
+
+```sh
+install -m 700 tapo-pair "$PREFIX/bin/tapo-pair"
+mkdir -p "$PREFIX/var/service/wm-tapo"
+install -m 700 service-run "$PREFIX/var/service/wm-tapo/run"
+sv up wm-tapo
+```
+
+Use `tapo-pair` for a new address and `sv down wm-tapo` to stop. If upgrading from 0.1, update both the bridge and plugin and pair again.
 
 ## How it works
 
 WM filters outgoing Cookie headers. The Termux bridge uses python-kasa for the authenticated bulb session. The plugin signs each command with a single-use challenge. The HTTP listener binds to the phone's Wi-Fi IPv4 address and accepts only requests from that same address. No cloud service or ADB connection is needed during use.
 
-The bridge saves an authentication-equivalent KLAP digest, bulb address, device ID and random bridge key in `~/.config/wm-tapo/config.json`. Keep it private. The plugin stores just the bridge key as a secret and the URL as a host setting. Rerunning setup rotates the key. To remove pairing, stop the bridge and delete that config file.
+WM requires both network permissions even for one local address. No public host is listed. Storage is automatic and limited to this plugin's own data. It saves the bridge key and last ticket privately, not the TP-Link password. No clipboard, typing or file permission is requested.
+
+The bridge saves an authentication-equivalent KLAP digest, bulb address, device ID and random bridge key in `~/.config/wm-tapo/config.json`. Keep it private. Rerunning setup rotates the key. To remove pairing, stop the bridge and delete that config file and any `pair.json` next to it.
 
 If the phone changes IP, restart the bridge and update the URL. If the bulb changes IP, rerun setup. DHCP reservations help. If Android stops Termux, restart the bridge. After a timeout, refresh before toggling again.
 

@@ -20,6 +20,20 @@ from kasa.transports.klaptransport import KlapTransportV2
 
 CONFIG = Path.home() / ".config/wm-tapo/config.json"
 PORT = 17748
+PAIRING = CONFIG.with_name("pair.json")
+
+
+def save(path, data):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data))
+    temp.replace(path)
+
+
+def invite(host):
+    code = secrets.token_hex(5)
+    save(PAIRING, dict(code=code, expires=time.time()+1800, tries=5))
+    print("Paste into Tapo Lamp → Pairing address (valid once, 30 min):")
+    print(f"{phone_ip(host)}/{code}")
 
 
 def phone_ip(bulb):
@@ -57,9 +71,8 @@ async def setup(host):
     finally:
         await dev.disconnect()
     CONFIG.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    temp = CONFIG.with_suffix(".tmp")
-    temp.write_text(json.dumps(config))
-    temp.replace(CONFIG)
+    save(CONFIG, config)
+    invite(host)
 
 
 def bounded(value, low, high):
@@ -130,6 +143,20 @@ def application(config, local):
         challenges[nonce] = now + 15
         return web.json_response({"nonce":nonce}, headers={"Cache-Control":"no-store"})
 
+    async def pair(request):
+        body = await request.read()
+        if not PAIRING.exists():
+            raise web.HTTPForbidden()
+        ticket = json.loads(PAIRING.read_text())
+        if time.time() >= ticket["expires"] or ticket["tries"] <= 0:
+            raise web.HTTPForbidden()
+        if not hmac.compare_digest(body, ticket["code"].encode()):
+            ticket["tries"] -= 1
+            save(PAIRING, ticket)
+            raise web.HTTPForbidden()
+        PAIRING.unlink()
+        return web.json_response({"key":config["key"]}, headers={"Cache-Control":"no-store"})
+
     async def close(app):
         nonlocal dev
         if dev is not None:
@@ -164,6 +191,7 @@ def application(config, local):
 
     app = web.Application(middlewares=[same_phone], client_max_size=1024)
     app.router.add_get("/challenge", challenge)
+    app.router.add_post("/pair", pair)
     app.router.add_post("/lamp", lamp)
     app.on_cleanup.append(close)
     return app
@@ -173,6 +201,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("--setup", metavar="BULB_IP")
+    parser.add_argument("--pair", action="store_true", help="Print a fresh one-use pairing address")
     args = parser.parse_args()
     if args.setup:
         try:
@@ -186,6 +215,7 @@ if __name__ == "__main__":
     config = json.loads(CONFIG.read_text())
     local = phone_ip(config["host"])
     print(f"Bridge URL: http://{local}:{PORT}")
-    if os.isatty(1):
-        print("Private bridge key:", config["key"])
+    if args.pair:
+        invite(config["host"])
+        raise SystemExit
     web.run_app(application(config, local), host=local, port=PORT, access_log=None)

@@ -1,13 +1,12 @@
 {
   "format":"wmkeyboard-plugin", "version":1, "apiVersion":5,
-  "id":"io.github.gogamid.tapolamp", "name":"Tapo Lamp", "pluginVersion":"0.1.0",
+  "id":"io.github.gogamid.tapolamp", "name":"Tapo Lamp", "pluginVersion":"0.2.0",
   "author":"gogamid",
   "language":"python", "entry":"main.py", "tool":{"icon":"lightbulb"},
   "description":"Control a Tapo L530 over Wi-Fi. Requires the WM Tapo bridge in Termux. Optional toggle on open.",
   "permissions":["network","network.local","storage"],
   "settings":[
-    {"key":"server","type":"host","label":"Bridge URL","summary":"Phone Wi-Fi address and port printed by the Termux bridge"},
-    {"key":"token","type":"secret","label":"Bridge key"},
+    {"key":"server","type":"host","label":"Pairing address","summary":"Paste the one-use address from Termux. Open the panel to connect."},
     {"key":"quick","type":"switch","label":"Toggle on open and close","default":"false"}
   ]
 }

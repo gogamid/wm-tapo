@@ -17,7 +17,7 @@ def commands(session):
 
 
 def test_panel():
-    s = plugin_test.session(mock=mock, settings={"server":"http://192.168.1.2:17748", "token":{"$secret":True}, "quick":False})
+    s = plugin_test.session(mock=mock, settings={"server":"http://192.168.1.2:17748", "quick":False})
     r = s.load()
     assert r.ok, r.error
     assert "Turn off" in json.dumps(r.ui), r.ui
@@ -27,8 +27,19 @@ def test_panel():
 
 
 def test_quick():
-    s = plugin_test.session(mock=mock, settings={"server":"http://192.168.1.2:17748", "token":{"$secret":True}, "quick":True})
+    s = plugin_test.session(mock=mock, settings={"server":"http://192.168.1.2:17748", "quick":True})
     r = s.load()
     assert r.ok, r.error
     assert commands(s) == [{"nonce":"test", "command":"toggle",
                             "mac":"46e814fd575d4ad2052f14533fa981a3528f90f79ab7a997050e5c9ca9c4a980"}], r.ui
+
+
+def test_pair():
+    pairing = {"secrets.get":None, "secrets.set":True, "http.request":[
+        {"when":{"url":"http://192.168.1.2:17748/pair"}, "reply":{"status":200,"text":'{"key":"example"}'}}
+    ] + mock["http.request"]}
+    s = plugin_test.session(mock=pairing, settings={"server":"192.168.1.2/abcdef1234"})
+    r = s.load()
+    assert r.ok, r.error
+    assert "Turn off" in json.dumps(r.ui), r.ui
+    assert len([c for c in s.calls() if c["op"] == "secrets.set"]) == 2
