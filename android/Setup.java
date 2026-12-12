@@ -62,14 +62,14 @@ public class Setup extends Activity {
         int id = prefs.getInt("widget", 0);
         AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id);
         if (info != null && PROVIDER.equals(info.provider)) {
-            text("Check that the widget below is your lamp. Tapping it runs the shortcut.", 16);
+            text("If the widget is empty, tap it to choose Toggle Lamp in Tapo. Once named, tapping it runs the shortcut.", 16);
             int side = (int)(140 * getResources().getDisplayMetrics().density);
             layout.addView(host.createView(this, id, info), side, side);
             if (maker) button("Use this shortcut", this::returnShortcut);
             else text("WM Keyboard → Custom buttons → App shortcut → Lamp Shortcut", 16);
             button("Choose again", this::choose);
         } else {
-            text("Allow the Tapo widget, then pick Toggle Lamp in Tapo. No login or keyboard permissions needed.", 16);
+            text("Allow the Tapo widget, then tap the widget to choose Toggle Lamp.", 16);
             button("Choose Tapo shortcut", this::choose);
         }
     }
@@ -86,14 +86,17 @@ public class Setup extends Activity {
         }
         pending = host.allocateAppWidgetId();
         try {
-            if (manager.bindAppWidgetIdIfAllowed(pending, PROVIDER)) configure();
+            if (manager.bindAppWidgetIdIfAllowed(pending, PROVIDER)) bound();
             else startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, PROVIDER), 1);
         } catch (RuntimeException e) { cancelSetup(); }
     }
 
-    private void configure() {
+    private void bound() {
+        AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(pending);
+        if (info == null || !PROVIDER.equals(info.provider)) { cancelSetup(); return; }
+        if (info.configure == null) { useWidget(); return; }
         try {
             host.startAppWidgetConfigureActivityForResult(this, pending, 0, 2, null);
         } catch (Exception e) { cancelSetup(); }
@@ -114,7 +117,11 @@ public class Setup extends Activity {
             cancelSetup();
             return;
         }
-        if (request == 1) { configure(); return; }
+        if (request == 1) { bound(); return; }
+        useWidget();
+    }
+
+    private void useWidget() {
         int old = prefs.getInt("widget", 0);
         prefs.edit().putInt("widget", pending).putString("token", UUID.randomUUID().toString()).apply();
         pending = 0;
