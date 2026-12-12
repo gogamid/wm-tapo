@@ -1,3 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/sh
-cd "$HOME/wm-tapo" || exit 1
-exec .venv/bin/python bridge.py

@@ -1,4 +1,7 @@
-.venv/
+.venv
+build/
+*.p12
+*.pass
 __pycache__/
 *.pyc
 .wmpy/

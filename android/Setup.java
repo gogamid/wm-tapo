@@ -1,141 +1,156 @@
 package io.github.gogamid.lamp;
 
-import android.app.*;
-import android.appwidget.*;
-import android.content.*;
+import android.app.Activity;
+import android.appwidget.AppWidgetHost;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.view.*;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.WindowManager;
 import android.widget.*;
 import java.util.UUID;
 
 public class Setup extends Activity {
-    static final ComponentName PROVIDER = new ComponentName("com.tplink.iot",
-        "com.tplink.libwidgetui.singleshortcutwidget.SingleShortcutAppWidgetProvider");
-    static final int HOST = 71;
-    private AppWidgetHost host;
     private SharedPreferences prefs;
+    private LinearLayout panel;
+    private TextView status;
     private boolean maker;
-    private int pending;
-    private LinearLayout layout;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        host = new AppWidgetHost(this, HOST);
         prefs = getSharedPreferences("lamp", MODE_PRIVATE);
         maker = Intent.ACTION_CREATE_SHORTCUT.equals(getIntent().getAction());
-        layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setGravity(Gravity.CENTER);
-        layout.setBackgroundColor(0xff172221);
-        layout.setPadding(48, 96, 48, 96);
-        setContentView(layout);
-        if (saved != null) pending = saved.getInt("pending");
-        if (pending == 0) showSetup();
+        if (prefs.contains("widget")) {
+            new AppWidgetHost(this, 71).deleteHost();
+            prefs.edit().remove("widget").apply();
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(0xff172221);
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER);
+        panel.setPadding(48, 96, 48, 96);
+        scroll.addView(panel);
+        setContentView(scroll);
+        if (Lamp.file(this).exists()) {
+            if (maker && "com.wasimaster.wmkeyboard".equals(getCallingPackage())) shortcut();
+            else showLamp(null);
+        } else setup();
     }
 
-    @Override protected void onSaveInstanceState(Bundle out) {
-        out.putInt("pending", pending);
-        super.onSaveInstanceState(out);
-    }
-
-    private void text(String label, int size) {
+    private TextView text(String value, int size) {
         TextView v = new TextView(this);
-        v.setText(label);
+        v.setText(value);
         v.setTextSize(size);
         v.setGravity(Gravity.CENTER);
         v.setTextColor(size > 20 ? 0xffffe096 : 0xffe6efec);
         v.setPadding(0, 12, 0, 36);
-        layout.addView(v);
+        panel.addView(v);
+        return v;
     }
 
-    private void button(String label, Runnable action) {
+    private Button button(String label) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
-        b.setOnClickListener(v -> action.run());
-        layout.addView(b);
+        panel.addView(b);
+        return b;
     }
 
-    private void showSetup() {
-        layout.removeAllViews();
-        text("Lamp Shortcut", 28);
-        int id = prefs.getInt("widget", 0);
-        AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id);
-        if (info != null && PROVIDER.equals(info.provider)) {
-            text("If the widget is empty, tap it to choose Toggle Lamp in Tapo. Once named, tapping it runs the shortcut.", 16);
-            int side = (int)(140 * getResources().getDisplayMetrics().density);
-            layout.addView(host.createView(this, id, info), side, side);
-            if (maker) button("Use this shortcut", this::returnShortcut);
-            else text("WM Keyboard → Custom buttons → App shortcut → Lamp Shortcut", 16);
-            button("Choose again", this::choose);
-        } else {
-            text("Allow the Tapo widget, then tap the widget to choose Toggle Lamp.", 16);
-            button("Choose Tapo shortcut", this::choose);
-        }
+    private EditText field(String hint, int type) {
+        EditText v = new EditText(this);
+        v.setHint(hint);
+        v.setSingleLine();
+        v.setInputType(InputType.TYPE_CLASS_TEXT | type);
+        v.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO);
+        panel.addView(v);
+        return v;
     }
 
-    private void choose() {
-        if (pending != 0) return;
-        AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        boolean found = false;
-        for (AppWidgetProviderInfo info : manager.getInstalledProviders())
-            if (PROVIDER.equals(info.provider)) found = true;
-        if (!found) {
-            text("Install or update Tapo and enable its Single Shortcut widget.", 16);
+    private void setup() {
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        panel.removeAllViews();
+        text("Pair lamp", 28);
+        status = text("Connect to your lamp’s Wi-Fi. Your password is used locally and isn’t saved.", 16);
+        EditText ip = field("Lamp IP address", InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText email = field("TP-Link ID email", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText password = field("Password", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        Button pair = button("Pair lamp");
+        pair.setOnClickListener(v -> {
+            String host = ip.getText().toString().trim();
+            String user = email.getText().toString().trim();
+            String secret = password.getText().toString();
+            if (host.isEmpty() || user.isEmpty() || secret.isEmpty()) {
+                status.setText("Enter the lamp address, email and password.");
+                return;
+            }
+            password.setText("");
+            pair.setEnabled(false);
+            status.setText("Connecting…");
+            Lamp.worker.execute(() -> {
+                try {
+                    boolean on = Lamp.pair(this, host, user, secret);
+                    prefs.edit().putString("token", UUID.randomUUID().toString()).apply();
+                    runOnUiThread(() -> showLamp(on));
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        status.setText("Pairing failed. Check the IP, Wi-Fi and TP-Link ID.");
+                        pair.setEnabled(true);
+                    });
+                }
+            });
+        });
+        if (Lamp.file(this).exists()) button("Cancel").setOnClickListener(v -> showLamp(null));
+    }
+
+    private void showLamp(Boolean known) {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        panel.removeAllViews();
+        text("Lamp", 30);
+        status = text("", 20);
+        if (maker) {
+            button("Add Toggle Lamp").setOnClickListener(v -> shortcut());
             return;
         }
-        pending = host.allocateAppWidgetId();
-        try {
-            if (manager.bindAppWidgetIdIfAllowed(pending, PROVIDER)) bound();
-            else startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, PROVIDER), 1);
-        } catch (RuntimeException e) { cancelSetup(); }
-    }
-
-    private void bound() {
-        AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(pending);
-        if (info == null || !PROVIDER.equals(info.provider)) { cancelSetup(); return; }
-        if (info.configure == null) { useWidget(); return; }
-        try {
-            host.startAppWidgetConfigureActivityForResult(this, pending, 0, 2, null);
-        } catch (Exception e) { cancelSetup(); }
-    }
-
-    private void cancelSetup() {
-        if (pending != 0) host.deleteAppWidgetId(pending);
-        pending = 0;
-        showSetup();
-        text("Widget setup did not finish. Choose again to retry.", 16);
-    }
-
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (pending == 0) return;
-        AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(pending);
-        if (result != RESULT_OK || info == null || !PROVIDER.equals(info.provider)) {
-            cancelSetup();
-            return;
+        Button power = button("Toggle Lamp");
+        Button refresh = button("Refresh");
+        Button repair = button("Pair again");
+        repair.setOnClickListener(v -> setup());
+        class Control {
+            void update(Boolean state) {
+                status.setText(state == null ? "Check Wi-Fi and lamp power" : state ? "On" : "Off");
+                power.setEnabled(true);
+                refresh.setEnabled(true);
+                repair.setVisibility(state == null ? Button.VISIBLE : Button.GONE);
+            }
+            void run(boolean toggle) {
+                power.setEnabled(false);
+                refresh.setEnabled(false);
+                repair.setVisibility(Button.GONE);
+                status.setText(toggle ? "Switching…" : "Connecting…");
+                Lamp.worker.execute(() -> {
+                    try {
+                        boolean on = Lamp.run(Setup.this, toggle);
+                        runOnUiThread(() -> update(on));
+                    } catch (Exception e) {
+                        runOnUiThread(() -> update(null));
+                    }
+                });
+            }
         }
-        if (request == 1) { bound(); return; }
-        useWidget();
+        Control control = new Control();
+        power.setOnClickListener(v -> control.run(true));
+        refresh.setOnClickListener(v -> control.run(false));
+        if (known == null) control.run(false);
+        else control.update(known);
     }
 
-    private void useWidget() {
-        int old = prefs.getInt("widget", 0);
-        prefs.edit().putInt("widget", pending).putString("token", UUID.randomUUID().toString()).apply();
-        pending = 0;
-        if (old != 0 && old != prefs.getInt("widget", 0)) host.deleteAppWidgetId(old);
-        showSetup();
-    }
-
-    private void returnShortcut() {
+    private void shortcut() {
         Intent run = new Intent(this, Toggle.class).putExtra("token", prefs.getString("token", ""));
         setResult(RESULT_OK, new Intent().putExtra(Intent.EXTRA_SHORTCUT_INTENT, run)
                 .putExtra(Intent.EXTRA_SHORTCUT_NAME, "Toggle Lamp"));
         finish();
     }
-
-    @Override protected void onStart() { super.onStart(); host.startListening(); }
-    @Override protected void onStop() { host.stopListening(); super.onStop(); }
 }
