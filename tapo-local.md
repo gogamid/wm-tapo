@@ -6,7 +6,7 @@ This experimental Python plugin controls a Tapo L530 using KLAP v2, over Wi-Fi. 
 
 ## What changes in the Lab build
 
-`wm-session.patch` gives `io.github.gogamid.tapolocal` a session scoped to one plugin panel. The host retains only `TP_SESSIONID` issued in response to a local `/app/handshake1` POST. It sends it back only to the same IP, default HTTP port and KLAP endpoints. Redirects fail. User-supplied cookies stay disabled. Normal WM host settings, network grants, data saver and rate limits still apply.
+`wm-session.patch` gives any plugin speaking KLAP a transport session scoped to one plugin panel. The host retains only `TP_SESSIONID` issued in response to a local `/app/handshake1` POST. It sends it back only to the same IP, default HTTP port and KLAP endpoints. Redirects fail. User-supplied cookies stay disabled. Normal WM host settings, network grants, data saver and rate limits still apply.
 
 The plugin performs the challenge, signatures, AES-CBC and device ID checks. It reads state before each toggle and never resends a failed write. A fresh panel starts a new session. WM does not provide UDP discovery, so update the address in the plugin if the lamp moves.
 

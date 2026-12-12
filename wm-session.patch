@@ -22,7 +22,7 @@ index ab996dd..9ac92fe 100644
           not a word, so no language translates it. -->
      <string name="app_name_short" translatable="false">WMK</string>
 diff --git a/core/plugins/src/main/java/com/wasimaster/wmkeyboard/core/plugins/PluginHost.kt b/core/plugins/src/main/java/com/wasimaster/wmkeyboard/core/plugins/PluginHost.kt
-index 1ecbc22..32acf0a 100644
+index 1ecbc22..420dd4b 100644
 --- a/core/plugins/src/main/java/com/wasimaster/wmkeyboard/core/plugins/PluginHost.kt
 +++ b/core/plugins/src/main/java/com/wasimaster/wmkeyboard/core/plugins/PluginHost.kt
 @@ -34,6 +34,32 @@ class PluginCall(
@@ -62,7 +62,7 @@ index 1ecbc22..32acf0a 100644
  
          internal val pending = AtomicInteger(0)
          internal val requests = ArrayDeque<Long>()
-+        internal val lampSession = if (plugin.id == "io.github.gogamid.tapolocal") LampSession() else null
++        internal val lampSession = LampSession()
  
          /** Time spent inside blocking host calls, which no watchdog counts against the plugin. */
          private val hostNanos = java.util.concurrent.atomic.AtomicLong(0)
