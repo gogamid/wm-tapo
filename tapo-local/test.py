@@ -60,13 +60,14 @@ def test_read_and_presets():
     assert main.state.hue == 355 and main.state.kelvin != 0
     assert main.state.preset == "Preset 2" and main.state.effect is None
 
-    rules = {"preset_state": [
+    rules = {"states": [
         {"hue": 0, "saturation": 0, "brightness": 20},
         {"color_temp": 2700, "brightness": 50},
         {"hue": 120, "saturation": 100},
         {"brightness": 0},
     ]}
     entries = main.preset_entries(rules)
+    assert main.preset_entries({"preset_state": rules["states"]}) == entries
     assert [e["name"] for e in entries] == ["Preset 1", "Preset 2", "Preset 3"]
     assert entries[1]["cmd"] == {"brightness": 50, "color_temp": 2700}
     assert entries[2]["cmd"] == {"hue": 120, "saturation": 100}

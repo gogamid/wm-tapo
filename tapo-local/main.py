@@ -6,7 +6,8 @@ from klap import Session, sha
 
 state = plugin.state(error="", on=None, brightness=50, hue=30, saturation=100,
                      kelvin=3000, preset=None, effect=None, presets=[], effects=[],
-                     effect_names={}, ready=False, page="Menu")
+                     effect_names={}, ready=False, page="Light", white=True,
+                     effect_id=None, notice="")
 active = None
 
 
@@ -36,14 +37,17 @@ def read_from(info):
     if isinstance(sat, int) and 0 <= sat <= 100:
         state.saturation = sat
     temp = info.get("color_temp")
+    state.white = temp != 0
     if isinstance(temp, int) and 2500 <= temp <= 6500:
         state.kelvin = temp
     preset = info.get("preset")
     state.preset = ("Preset " + str(preset)) if isinstance(preset, int) and preset > 0 else None
     if info.get("dynamic_light_effect_enable"):
         names = state.effect_names
-        state.effect = names.get(info.get("dynamic_light_effect_id"))
+        state.effect_id = info.get("dynamic_light_effect_id")
+        state.effect = names.get(state.effect_id, "Effect")
     else:
+        state.effect_id = None
         state.effect = None
     state.ready = True
 
@@ -51,13 +55,13 @@ def read_from(info):
 def preset_entries(rules):
     """Preset buttons from get_preset_rules. Pure, so tests drive it."""
     entries = []
-    states = rules.get("preset_state")
+    states = rules.get("states") or rules.get("preset_state")
     if isinstance(states, list):
         for i, one in enumerate(states):
             cmd = {}
             if isinstance(one.get("brightness"), int) and one["brightness"] > 0:
                 cmd["brightness"] = one["brightness"]
-            if isinstance(one.get("color_temp"), int) and one["color_temp"] >= 2500:
+            if isinstance(one.get("color_temp"), int) and 2500 <= one["color_temp"] <= 6500:
                 cmd["color_temp"] = one["color_temp"]
             else:
                 if isinstance(one.get("hue"), int):
@@ -115,10 +119,9 @@ def refresh(why):
     pin = vault.get("paired_device")
     if pin and device != pin:
         raise ValueError("A different bulb is at that IP. Nothing changed.")
-    if not vault.get("paired_device"):
-        vault.set("paired_device", device)
     read_from(info)
     if why == "pair":
+        vault.set("paired_device", device)
         vault.set("paired_hash", active[1].hex())
         plugin.settings.reset("password")
         plugin.settings.reset("email")
@@ -126,19 +129,32 @@ def refresh(why):
 
 
 def load_options(kind):
+    global active
+    state.notice = ""
+    state.presets = []
+    state.effects = []
     try:
         if kind == "Presets":
             state.presets = preset_entries(client().request("get_preset_rules", {"start_index": 0}) or {})
             available = state.presets
         else:
             entries = effect_entries(client().request("get_dynamic_light_effect_rules", {"start_index": 0}) or {})
-            state.effects = [e["name"] for e in entries]
+            state.effects = [(e["id"], e["name"]) for e in entries]
             state.effect_names = {e["id"]: e["name"] for e in entries}
+            if state.effect_id:
+                state.effect = state.effect_names.get(state.effect_id, "Effect")
             available = state.effects
         if not available:
-            ui.toast("No " + kind.lower() + " found.")
+            state.notice = "No " + kind.lower() + " saved on this lamp."
+    except ValueError as error:
+        if str(error) == "Lamp declined the request.":
+            state.notice = "This lamp declined the " + kind.lower() + " request."
+        else:
+            active = None
+            state.error = str(error)
     except Exception:
-        ui.toast(kind + " unavailable. Try Refresh.")
+        active = None
+        state.error = "Could not load " + kind.lower() + ". Reconnect to try again."
 
 
 def toggle_current():
@@ -178,12 +194,16 @@ def run(kind):
         state.error = "Refresh to reconnect. " + type(error).__name__
 
 
-def apply(params):
+def apply(params, method="set_device_info"):
+    global active
     try:
-        client().request("set_device_info", params)
+        if method == "set_device_info":
+            params["device_on"] = True
+        client().request(method, params)
         refresh("read")
     except Exception as error:
-        state.error = str(error) if isinstance(error, ValueError) else "Change failed. Refresh first. " + type(error).__name__
+        active = None
+        state.error = str(error) if isinstance(error, ValueError) else "Could not confirm the change. Reconnect to check."
 
 
 def pick_preset(name):
@@ -197,84 +217,172 @@ def pick_preset(name):
             return
 
 
-def pick_effect(name):
-    if name == "Off":
-        name = None
-    params = {"enable": name is not None}
-    if name:
-        for rule_id, rule_name in state.effect_names.items():
-            if rule_name == name:
-                params["id"] = rule_id
-    state.effect = name
-    client_apply(params)
-
-
-def client_apply(params):
-    try:
-        client().request("set_dynamic_light_effect_rule_enable", params)
-        refresh("read")
-    except Exception as error:
-        state.error = str(error) if isinstance(error, ValueError) else "Effect failed. Refresh first."
+def pick_effect(rule_id):
+    if rule_id == "stop":
+        params = {"enable": False}
+    elif rule_id in state.effect_names:
+        params = {"enable": True, "id": rule_id}
+    else:
+        return
+    apply(params, "set_dynamic_light_effect_rule_enable")
 
 
 def show(page):
     state.page = page
-    if page in ("Presets", "Effects"):
-        load_options(page)
+    state.notice = ""
 
 
 def quick_enabled():
     return plugin.settings.get("toggle_on_open") is True
 
 
+def brightness(value):
+    apply({"brightness": int(value)})
+
+
+def white(value):
+    apply({"color_temp": int(value), "hue": 0, "saturation": 0})
+
+
+def color(hue, saturation):
+    apply({"color_temp": 0, "hue": int(hue), "saturation": int(saturation)})
+
+
+def status():
+    if not state.on:
+        return "Off"
+    mode = state.effect
+    if not mode:
+        mode = str(state.kelvin) + " K" if state.white else "Color"
+    return str(state.brightness) + "% · " + mode
+
+
+def reconnect():
+    plugin.back()
+    show("Light")
+    run("read")
+
+
+def light_panel():
+    ui.slider(state.brightness, min=1, max=100, label="Brightness (%)", id="level", on_change=brightness)
+    with ui.row(gap=4):
+        ui.button("5%", on_click=lambda: brightness(5))
+        ui.button("25%", on_click=lambda: brightness(25))
+        ui.button("50%", on_click=lambda: brightness(50))
+        ui.button("100%", on_click=lambda: brightness(100))
+
+
+def white_panel():
+    ui.slider(state.kelvin, label="Temperature (K)", min=2500, max=6500, step=100, id="white", on_change=white)
+    with ui.row(gap=4):
+        ui.button("Warm", on_click=lambda: white(2700))
+        ui.button("Neutral", on_click=lambda: white(4000))
+        ui.button("Cool", on_click=lambda: white(6500))
+
+
+def fine_panel():
+    if state.error:
+        render()
+        return
+    with ui.column(gap=4):
+        ui.slider(state.hue, label="Hue (°)", min=0, max=359, id="hue",
+                  on_change=lambda v: color(v, 100 if state.white else state.saturation))
+        ui.slider(100 if state.white else state.saturation, label="Saturation (%)", min=0, max=100, id="sat",
+                  on_change=lambda v: color(state.hue, v))
+        ui.button("‹ Palette", on_click=plugin.back)
+
+
+def color_panel():
+    with ui.row(gap=4):
+        ui.button("🔴 Red", on_click=lambda: color(0, 100))
+        ui.button("🟠 Amber", on_click=lambda: color(35, 100))
+        ui.button("🟢 Green", on_click=lambda: color(120, 100))
+    with ui.row(gap=4):
+        ui.button("🔵 Blue", on_click=lambda: color(240, 100))
+        ui.button("🟣 Violet", on_click=lambda: color(275, 100))
+        ui.button("🩷 Pink", on_click=lambda: color(330, 75))
+    ui.button("Fine tune hue & saturation", on_click=lambda: plugin.push(fine_panel, "Fine tune"))
+
+
+def more_panel():
+    with ui.row(gap=4):
+        ui.button("Presets", on_click=lambda: options("Presets"))
+        ui.button("Effects", on_click=lambda: options("Effects"))
+        ui.button("Settings", on_click=plugin.open_settings)
+    ui.toggle("Toggle power on open", value=quick_enabled(),
+              on_change=lambda v: plugin.settings.set("toggle_on_open", v))
+    if quick_enabled():
+        ui.caption("Restoring this panel can also toggle the lamp.")
+    ui.button("Close panel", on_click=plugin.close)
+
+
+def options(kind):
+    load_options(kind)
+    plugin.push(lambda: options_panel(kind), kind)
+
+
+def options_panel(kind):
+    if state.error:
+        render()
+        return
+    with ui.row():
+        ui.button("‹ More", on_click=plugin.back)
+        ui.button("Reload", on_click=lambda: load_options(kind))
+    ui.text(status(), color="accent")
+    if state.notice:
+        ui.caption(state.notice)
+    if kind == "Presets" and state.presets:
+        for i in range(0, len(state.presets), 3):
+            with ui.row(gap=4):
+                for entry in state.presets[i:i+3]:
+                    preset_button(entry)
+    elif kind == "Effects" and (state.effects or state.effect):
+        ui.chips([("stop", "Stop")] + state.effects, value=state.effect_id if state.effect else "stop", on_change=pick_effect)
+
+
+def preset_button(entry):
+    cmd = entry["cmd"]
+    name = entry["name"]
+    label = str(cmd.get("brightness", state.brightness)) + "%"
+    if "color_temp" in cmd:
+        label += " · " + str(cmd["color_temp"]) + " K"
+    elif "hue" in cmd:
+        label += " · " + str(cmd["hue"]) + "°"
+    values = {"brightness": state.brightness, "hue": state.hue,
+              "saturation": state.saturation, "color_temp": state.kelvin if state.white else 0}
+    selected = state.on and not state.effect and not ("hue" in cmd and state.white)
+    selected = selected and all(values[k] == cmd[k] for k in cmd)
+    ui.button(label, id=name, primary=selected, on_click=lambda: pick_preset(name))
+
+
 def render():
-    with ui.column():
+    with ui.column(gap=5):
         if state.error or not state.ready:
+            ui.title("Tapo Local")
             ui.text(state.error or "Connecting…")
             with ui.row():
-                ui.button("Refresh", on_click=lambda: run("read"))
+                ui.button("Reconnect", primary=True, on_click=reconnect)
                 ui.button("Settings", on_click=plugin.open_settings)
             return
-        if state.page == "Menu":
-            with ui.row():
-                ui.button("Turn off" if state.on else "Turn on", primary=True, on_click=lambda: run("toggle"))
-                ui.button("Brightness", on_click=lambda: show("Brightness"))
-                ui.button("White", on_click=lambda: show("White"))
-            with ui.row():
-                ui.button("Color", on_click=lambda: show("Color"))
-                ui.button("Presets", on_click=lambda: show("Presets"))
-                ui.button("Effects", on_click=lambda: show("Effects"))
-            with ui.row():
-                ui.button("Refresh", on_click=lambda: run("read"))
-                ui.button("Options", on_click=lambda: show("Options"))
-                ui.button("Close", on_click=plugin.close)
-            return
-        with ui.row():
-            ui.button("Back", on_click=lambda: show("Menu"))
-            ui.text(state.page + " · " + ("On" if state.on else "Off") + " · " + str(state.brightness) + "%")
-        if state.page == "Brightness":
-            ui.slider(state.brightness, min=1, max=100, step=1, on_change=lambda v: setattr(state, "brightness", int(v)))
-            ui.button("Set brightness", on_click=lambda: apply({"device_on": True, "brightness": state.brightness}))
+        with ui.row(weights=[3, 4, 3], gap=4):
+            ui.button("Turn off" if state.on else "Turn on", primary=True, on_click=lambda: run("toggle"))
+            ui.text(status(), color="accent" if state.on else "muted")
+            ui.button("Refresh", on_click=lambda: run("read"))
+        pages = ["Light", "White", "Color", "More"]
+        ui.select(pages, value=state.page if state.page in pages else "More",
+                  style="segmented", on_change=show, id="mode")
+        if state.page == "Light":
+            light_panel()
         elif state.page == "White":
-            ui.slider(state.kelvin, label=str(state.kelvin) + " K", min=2500, max=6500, step=100, id="white", on_change=lambda v: setattr(state, "kelvin", int(v)))
-            ui.button("Set white", on_click=lambda: apply({"device_on": True, "color_temp": state.kelvin, "brightness": state.brightness}))
+            white_panel()
         elif state.page == "Color":
-            ui.slider(state.hue, label="Hue", min=0, max=360, step=1, id="hue", on_change=lambda v: setattr(state, "hue", int(v)))
-            ui.slider(state.saturation, label="Saturation", min=0, max=100, step=1, id="sat", on_change=lambda v: setattr(state, "saturation", int(v)))
-            ui.button("Set color", on_click=lambda: apply({"device_on": True, "hue": state.hue, "saturation": state.saturation,
-                                                           "brightness": state.brightness, "color_temp": 0}))
-        elif state.page == "Presets" and state.presets:
-            ui.chips([e["name"] for e in state.presets], value=state.preset, on_change=pick_preset)
-        elif state.page == "Effects" and state.effects:
-            ui.chips(["Off"] + state.effects, value=state.effect, on_change=pick_effect)
-        elif state.page == "Options":
-            ui.toggle("Toggle power on open", value=quick_enabled(), on_change=lambda v: plugin.settings.set("toggle_on_open", v))
-            ui.button("Connection settings", on_click=plugin.open_settings)
+            color_panel()
         else:
-            ui.text("No " + state.page.lower() + " loaded from this bulb.")
+            more_panel()
 
 
 @plugin.on_open
 def opened():
-    state.page = "Menu"
+    plugin.set_title("Tapo Local · 0.3.0")
+    show("Light")
     run("toggle" if quick_enabled() else "read")
