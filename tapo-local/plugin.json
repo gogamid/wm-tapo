@@ -1,8 +1,8 @@
 {
   "format":"wmkeyboard-plugin","version":1,"apiVersion":5,
   "id":"io.github.gogamid.tapolocal","name":"Tapo Local",
-  "pluginVersion":"0.1.0","author":"gogamid",
-  "description":"Local L530 control via KLAP v2. Requires the WM Tapo Lab session build. No bridge or cloud.",
+  "pluginVersion":"0.1.1","author":"gogamid",
+  "description":"Local L530 control via KLAP v2. Needs WM Keyboard built from upstream main (cookie commit 6e2a15b) or 0.6.9 final. No bridge or cloud.",
   "language":"python","entry":"main.py","tool":{"icon":"lightbulb"},
   "permissions":["network","network.local","storage"],
   "settings":[

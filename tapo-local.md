@@ -1,12 +1,12 @@
 # Tapo Local for WM Keyboard
 
-This experimental Python plugin controls a Tapo L530 using KLAP v2, over Wi-Fi. It needs **WM Keyboard Tapo Lab**, a side-by-side build from the pinned upstream commit in `.github/workflows/tapo-lab.yml`. It does not use SmartThings, a web service, a running bridge or the Lamp Shortcut app.
+This Python plugin controls a Tapo L530 using KLAP v2, over Wi-Fi. It runs on **WM Keyboard built from upstream main** (commit 6e2a15b, "a server on the local network can keep a plugin signed in with cookies"), which keeps the lamp's session cookie while the plugin's panel is open. It does not use SmartThings, a web service, a running bridge or the Lamp Shortcut app.
 
-**Stock WM Keyboard 0.6.8 does not support these sessions.** Its [requests.Session](https://github.com/wasi-master/wmkeyboard/blob/8fec63065cfb119b59cfb3848b82443821103695/native/wm-python/src/host/prelude/requests/sessions.py#L129) remembers cookies but never sends them. The [Android HTTP host](https://github.com/wasi-master/wmkeyboard/blob/8fec63065cfb119b59cfb3848b82443821103695/feature/ime/src/main/java/com/wasimaster/wmkeyboard/ime/PluginKeyboardServices.kt#L427) also drops Cookie headers. On the tested L530E, the second handshake returned HTTP 400 without the session cookie.
+**WM Keyboard 0.6.8 and the v0.6.9rc1 tag do not support these sessions.** Their requests prelude remembers cookies but never sends them, and the Android HTTP host drops Cookie headers. On the tested L530E, the second handshake returned HTTP 400 without the session cookie. Upstream main after 6e2a15b fixes this for any local server; this plugin needs no manifest change for it and no longer looks for a build-specific marker.
 
 ## What changes in the Lab build
 
-`wm-session.patch` gives any plugin speaking KLAP a transport session scoped to one plugin panel. The host retains only `TP_SESSIONID` issued in response to a local `/app/handshake1` POST. It sends it back only to the same IP, default HTTP port and KLAP endpoints. Redirects fail. User-supplied cookies stay disabled. Normal WM host settings, network grants, data saver and rate limits still apply.
+`wm-session.patch` scoped a session to the KLAP protocol; upstream main now covers this generally: the keyboard's cookie jar is scoped to one plugin panel and to servers the user typed on the local network. It keeps only what the lamp's handshake sets and sends it back to the same host, port and paths. A redirect to another host empties it, and the panel closing deletes it. The plugin's own `Cookie` headers stay refused, and the script never sees `Set-Cookie`. Normal WM network grants, Data saver and rate limits still apply.
 
 The plugin performs the challenge, signatures, AES-CBC and device ID checks. It reads state before each toggle and never resends a failed write. A fresh panel starts a new session. WM does not provide UDP discovery, so update the address in the plugin if the lamp moves.
 

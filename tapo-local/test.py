@@ -41,9 +41,11 @@ def test_invalid_signature():
 
 
 def test_stock_keyboard():
-    mock = {"secrets.get":"example", "http.request":{"status":200,"headers":{},"text":""}}
+    # Any keyboard answer is fine now: the plugin tries the handshake on every
+    # build instead of stopping at a build-specific marker.
+    mock = {"secrets.get":"example", "http.request":{"error":{"kind":"NotImplementedError","message":"no answer"}}}
     s = plugin_test.session(mock=mock, settings={"lamp":"192.168.1.10","email":"a","password":"b"})
     r = s.load()
     assert r.ok, r.error
-    assert "lacks local sessions" in json.dumps(r.ui), r.ui
-    assert len([c for c in s.calls() if c["op"] == "http.request"]) == 1
+    calls = [c for c in s.calls() if c["op"] == "http.request"]
+    assert len(calls) == 1 and calls[0]["args"]["url"].endswith("/app/handshake1"), r.ui

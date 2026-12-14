@@ -11,9 +11,9 @@ def connect(ip, auth):
     def post(path, body):
         response = http.post("http://" + ip + "/app/" + path, data=body, binary=True,
                              timeout=4, headers={"Content-Type":"application/octet-stream"})
-        if response.headers.get("x-wm-klap") != "1":
-            raise ValueError("This keyboard lacks local sessions. Use WM Tapo Lab.")
         if response.status_code != 200:
+            if response.status_code == 400:
+                raise ValueError("Lamp rejected the handshake. On a WM Keyboard older than 0.6.9 this is the dropped session cookie; update the keyboard.")
             raise ValueError("Lamp HTTP " + str(response.status_code) + ". Refresh to reconnect.")
         return response.content
     return Session(post, secrets.token_bytes(16), auth)
