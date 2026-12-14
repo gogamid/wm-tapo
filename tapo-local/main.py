@@ -6,7 +6,7 @@ from klap import Session, sha
 
 state = plugin.state(error="", on=None, brightness=50, hue=30, saturation=100,
                      kelvin=3000, preset=None, effect=None, presets=[], effects=[],
-                     effect_names={}, ready=False)
+                     effect_names={}, ready=False, page="Menu")
 active = None
 
 
@@ -167,9 +167,6 @@ def run(kind):
         refresh("pair" if pairing else "read")
         if kind == "toggle" and not pairing:
             toggle_current()
-            if plugin.settings.get("quick"):
-                ui.toast("Lamp on" if state.on else "Lamp off")
-                plugin.close()
     except PermissionError:
         active = None
         state.error = "Allow Network and Local network for Tapo Local."
@@ -220,44 +217,64 @@ def client_apply(params):
         state.error = str(error) if isinstance(error, ValueError) else "Effect failed. Refresh first."
 
 
+def show(page):
+    state.page = page
+    if page in ("Presets", "Effects"):
+        load_options(page)
+
+
+def quick_enabled():
+    return plugin.settings.get("toggle_on_open") is True
+
+
 def render():
     with ui.column():
-        with ui.row():
-            ui.button("Refresh", on_click=lambda: run("read"))
-            ui.button("Settings", on_click=plugin.open_settings)
-            ui.button("Close", on_click=plugin.close)
-        if state.error:
-            ui.text(state.error)
+        if state.error or not state.ready:
+            ui.text(state.error or "Connecting…")
+            with ui.row():
+                ui.button("Refresh", on_click=lambda: run("read"))
+                ui.button("Settings", on_click=plugin.open_settings)
             return
-        if not state.ready:
-            ui.text("Connecting…")
+        if state.page == "Menu":
+            with ui.row():
+                ui.button("Turn off" if state.on else "Turn on", primary=True, on_click=lambda: run("toggle"))
+                ui.button("Brightness", on_click=lambda: show("Brightness"))
+                ui.button("White", on_click=lambda: show("White"))
+            with ui.row():
+                ui.button("Color", on_click=lambda: show("Color"))
+                ui.button("Presets", on_click=lambda: show("Presets"))
+                ui.button("Effects", on_click=lambda: show("Effects"))
+            with ui.row():
+                ui.button("Refresh", on_click=lambda: run("read"))
+                ui.button("Options", on_click=lambda: show("Options"))
+                ui.button("Close", on_click=plugin.close)
             return
         with ui.row():
-            ui.button("Turn off" if state.on else "Turn on", primary=True, on_click=lambda: run("toggle"))
-            ui.text(("On" if state.on else "Off") + " · " + str(state.brightness) + "% · " +
-                    (str(state.kelvin) + " K" if state.effect is None else "Effect: " + state.effect))
-        with ui.row():
-            ui.button("Presets", on_click=lambda: load_options("Presets"))
-            ui.button("Effects", on_click=lambda: load_options("Effects"))
-        ui.text("Brightness " + str(state.brightness) + " %")
-        ui.slider(state.brightness, min=1, max=100, step=1, on_change=lambda v: setattr(state, "brightness", int(v)))
-        ui.button("Set brightness", on_click=lambda: apply({"brightness": state.brightness}))
-        ui.text("White · Kelvin " + str(state.kelvin))
-        ui.slider(state.kelvin, min=2500, max=6500, step=100, on_change=lambda v: setattr(state, "kelvin", int(v)))
-        ui.button("Set white", on_click=lambda: apply({"color_temp": state.kelvin, "brightness": state.brightness}))
-        ui.text("Color · hue " + str(state.hue) + " saturation " + str(state.saturation) + " %")
-        ui.slider(state.hue, min=0, max=360, step=1, on_change=lambda v: setattr(state, "hue", int(v)))
-        ui.slider(state.saturation, min=0, max=100, step=1, on_change=lambda v: setattr(state, "saturation", int(v)))
-        ui.button("Set color", on_click=lambda: apply({"hue": state.hue, "saturation": state.saturation,
-                                                       "brightness": state.brightness, "color_temp": 0}))
-        if state.presets:
-            ui.text("Presets")
+            ui.button("Back", on_click=lambda: show("Menu"))
+            ui.text(state.page + " · " + ("On" if state.on else "Off") + " · " + str(state.brightness) + "%")
+        if state.page == "Brightness":
+            ui.slider(state.brightness, min=1, max=100, step=1, on_change=lambda v: setattr(state, "brightness", int(v)))
+            ui.button("Set brightness", on_click=lambda: apply({"device_on": True, "brightness": state.brightness}))
+        elif state.page == "White":
+            ui.slider(state.kelvin, label=str(state.kelvin) + " K", min=2500, max=6500, step=100, id="white", on_change=lambda v: setattr(state, "kelvin", int(v)))
+            ui.button("Set white", on_click=lambda: apply({"device_on": True, "color_temp": state.kelvin, "brightness": state.brightness}))
+        elif state.page == "Color":
+            ui.slider(state.hue, label="Hue", min=0, max=360, step=1, id="hue", on_change=lambda v: setattr(state, "hue", int(v)))
+            ui.slider(state.saturation, label="Saturation", min=0, max=100, step=1, id="sat", on_change=lambda v: setattr(state, "saturation", int(v)))
+            ui.button("Set color", on_click=lambda: apply({"device_on": True, "hue": state.hue, "saturation": state.saturation,
+                                                           "brightness": state.brightness, "color_temp": 0}))
+        elif state.page == "Presets" and state.presets:
             ui.chips([e["name"] for e in state.presets], value=state.preset, on_change=pick_preset)
-        if state.effects:
-            ui.text("Effects")
+        elif state.page == "Effects" and state.effects:
             ui.chips(["Off"] + state.effects, value=state.effect, on_change=pick_effect)
+        elif state.page == "Options":
+            ui.toggle("Toggle power on open", value=quick_enabled(), on_change=lambda v: plugin.settings.set("toggle_on_open", v))
+            ui.button("Connection settings", on_click=plugin.open_settings)
+        else:
+            ui.text("No " + state.page.lower() + " loaded from this bulb.")
 
 
 @plugin.on_open
 def opened():
-    run("toggle" if plugin.settings.get("quick") else "read")
+    state.page = "Menu"
+    run("toggle" if quick_enabled() else "read")
