@@ -4,18 +4,21 @@ This Python plugin controls a Tapo L530 using KLAP v2, over Wi-Fi. It runs on **
 
 **WM Keyboard 0.6.8 and the v0.6.9rc1 tag do not support these sessions.** Their requests prelude remembers cookies but never sends them, and the Android HTTP host drops Cookie headers. On the tested L530E, the second handshake returned HTTP 400 without the session cookie. Upstream main after 6e2a15b fixes this for any local server; this plugin needs no manifest change for it and no longer looks for a build-specific marker.
 
-## What changes in the Lab build
-
-`wm-session.patch` scoped a session to the KLAP protocol; upstream main now covers this generally: the keyboard's cookie jar is scoped to one plugin panel and to servers the user typed on the local network. It keeps only what the lamp's handshake sets and sends it back to the same host, port and paths. A redirect to another host empties it, and the panel closing deletes it. The plugin's own `Cookie` headers stay refused, and the script never sees `Set-Cookie`. Normal WM network grants, Data saver and rate limits still apply.
-
-The plugin performs the challenge, signatures, AES-CBC and device ID checks. It reads state before each toggle and never resends a failed write. A fresh panel starts a new session. WM does not provide UDP discovery, so update the address in the plugin if the lamp moves.
-
 ## Setup
 
-1. Use the **Tapo Lab** build for testing. It has a separate app ID and does not replace your existing keyboard. Treat this as a development build, not a production keyboard.
-2. In that build, enable plugins and allow risky permission prompts. Import `Tapo-Local.wmplugin`. For **Tapo Local** allow Network and Local network.
-3. Enter the bulb's private IPv4 address in **Lamp IP**. Enter the TP-Link ID email and password only in the Lab plugin's secret settings, then open the panel. The first successful pairing only reads the lamp. The plugin clears those two fields after saving a private authentication digest and device ID. If pairing fails, clear the fields manually. Clear plugin data to forget the pairing.
-4. Tap **Toggle** or enable **Toggle on open after pairing** for a gesture. An error after a write means the state is unknown: use Refresh.
+1. Connect the phone to the lamp's Wi-Fi. Use WM Keyboard with [local session cookies](https://github.com/wasi-master/wmkeyboard/commit/6e2a15ba45335d8c0efe4b7a4b102de6596a0eb4). Version 0.3.1 was tested on a real L530E using the Tapo Lab development build based on upstream `551185c3`. That build is a separate test keyboard, not an official release.
+2. Download [Tapo-Local.wmplugin](https://github.com/gogamid/wm-tapo/releases/download/tapo-local-0.3.1/Tapo-Local.wmplugin). In **Tools → Plugins**, enable plugins and allow risky permissions. Import the file and grant **Network** and **Local network**. Developer mode and ADB are optional.
+3. In the plugin settings, enter the bulb's private IPv4 address under **Lamp IP** and your TP-Link ID email and password in the secret fields. Open **Tapo Local** from the keyboard. First pairing only reads the lamp.
+4. After successful pairing, the plugin clears the email and password and keeps an authentication-equivalent digest and device ID in private storage. If pairing fails, clear the fields manually. Clear plugin data to forget the pairing.
+
+## Controls
+
+- **Light:** Turn on/off, check the reported state with Refresh, or set brightness using the slider or 5%, 25%, 50% and 100% buttons.
+- **White:** Choose Warm, Neutral or Cool, or adjust between 2500 and 6500 K.
+- **Color:** Tap a color or open Fine tune for hue and saturation. Sliders apply when released.
+- **More:** Load the bulb's saved presets or effects, open settings, or enable **Toggle power on open**. Restoring a parked panel can also trigger this toggle. Leave it off for read-only opening.
+
+Applying a brightness, white, color or preset change turns the lamp on and stops an active effect. The plugin checks the lamp's reported state after writes and never automatically repeats a failed write. If confirmation fails, use **Refresh** or **Reconnect**. If the lamp's IP changes, update **Lamp IP**; the plugin cannot discover it by UDP.
 
 ## Build and verification
 
@@ -24,7 +27,8 @@ Use the official `wmpy` CLI from the same upstream source. The generated tables 
 ```sh
 wmpy check tapo-local --strict
 wmpy test tapo-local
+python tests/panel.py
 wmpy pack tapo-local -o Tapo-Local.wmplugin
 ```
 
-The tests include independent AES-CBC and KLAP vectors, a damaged signature and a host without session support. No pairing or personal data is included in the archive.
+Four interpreter tests cover signed KLAP requests, signature rejection, handshake initiation and response parsing. Eight additional tests drive the panel through WM events against a simulated lamp in a temporary copy. They cover control commands, navigation, effect transitions, missing confirmation and reconnecting. Neither suite needs a physical bulb or credentials.
