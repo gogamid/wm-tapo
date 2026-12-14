@@ -1,7 +1,7 @@
 import base64
 import hashlib
 import secrets
-from wm import plugin, ui, http, secrets as vault
+from wm import plugin, ui, http, log, secrets as vault
 from klap import Session, sha
 
 state = plugin.state(error="", on=None, brightness=50, hue=30, saturation=100,
@@ -126,10 +126,12 @@ def refresh(why):
         plugin.settings.reset("password")
         plugin.settings.reset("email")
         ui.toast("Paired. Credentials cleared.")
+    return info
 
 
 def load_options(kind):
     global active
+    log("Load", kind)
     state.notice = ""
     state.presets = []
     state.effects = []
@@ -157,14 +159,9 @@ def load_options(kind):
         state.error = "Could not load " + kind.lower() + ". Reconnect to try again."
 
 
-def toggle_current():
-    target = not state.on
-    client().request("set_device_info", {"device_on": target})
-    state.on = target
-
-
 def run(kind):
     global active
+    log("Open or refresh:", kind)
     state.ready = False
     state.error = ""
     try:
@@ -182,7 +179,7 @@ def run(kind):
         pairing = bool(plugin.settings.get("email"))
         refresh("pair" if pairing else "read")
         if kind == "toggle" and not pairing:
-            toggle_current()
+            apply({"device_on": not state.on})
     except PermissionError:
         active = None
         state.error = "Allow Network and Local network for Tapo Local."
@@ -194,16 +191,45 @@ def run(kind):
         state.error = "Refresh to reconnect. " + type(error).__name__
 
 
+def matches(info, params, method):
+    if method == "set_dynamic_light_effect_rule_enable":
+        if bool(info.get("dynamic_light_effect_enable")) != params["enable"]:
+            return False
+        return not params["enable"] or info.get("dynamic_light_effect_id") == params["id"]
+    for key in params:
+        if key == "hue" and params.get("saturation") == 0:
+            continue
+        if info.get(key) != params[key]:
+            return False
+    return True
+
+
 def apply(params, method="set_device_info"):
     global active
+    if method == "set_device_info" and "device_on" not in params:
+        params["device_on"] = True
+    log("Tap:", method, sorted(params.keys()))
+    sent = False
     try:
-        if method == "set_device_info":
-            params["device_on"] = True
+        if method == "set_device_info" and state.effect and len(params) > 1:
+            client().request("set_dynamic_light_effect_rule_enable", {"enable": False})
+        if method == "set_dynamic_light_effect_rule_enable" and params["enable"] and not state.on:
+            client().request("set_device_info", {"device_on": True})
         client().request(method, params)
-        refresh("read")
+        sent = True
+        info = refresh("read")
+        if not matches(info, params, method):
+            log("Readback mismatch:", method)
+            ui.toast("Lamp hasn't confirmed this change. Tap Refresh to check.")
+        else:
+            log("Confirmed:", method)
     except Exception as error:
         active = None
-        state.error = str(error) if isinstance(error, ValueError) else "Could not confirm the change. Reconnect to check."
+        log("Readback failed" if sent else "Command failed", type(error).__name__)
+        if not sent and isinstance(error, ValueError):
+            state.error = str(error)
+        else:
+            state.error = "Could not confirm the change. Reconnect to check."
 
 
 def pick_preset(name):
@@ -241,7 +267,7 @@ def brightness(value):
 
 
 def white(value):
-    apply({"color_temp": int(value), "hue": 0, "saturation": 0})
+    apply({"color_temp": int(value)})
 
 
 def color(hue, saturation):
@@ -253,7 +279,7 @@ def status():
         return "Off"
     mode = state.effect
     if not mode:
-        mode = str(state.kelvin) + " K" if state.white else "Color"
+        mode = str(state.kelvin) + " K" if state.white else str(state.hue) + "°"
     return str(state.brightness) + "% · " + mode
 
 
@@ -286,7 +312,7 @@ def fine_panel():
         return
     with ui.column(gap=4):
         ui.slider(state.hue, label="Hue (°)", min=0, max=359, id="hue",
-                  on_change=lambda v: color(v, 100 if state.white else state.saturation))
+                  on_change=lambda v: color(v, 100 if state.white or not state.saturation else state.saturation))
         ui.slider(100 if state.white else state.saturation, label="Saturation (%)", min=0, max=100, id="sat",
                   on_change=lambda v: color(state.hue, v))
         ui.button("‹ Palette", on_click=plugin.back)
@@ -365,7 +391,7 @@ def render():
                 ui.button("Settings", on_click=plugin.open_settings)
             return
         with ui.row(weights=[3, 4, 3], gap=4):
-            ui.button("Turn off" if state.on else "Turn on", primary=True, on_click=lambda: run("toggle"))
+            ui.button("Turn off" if state.on else "Turn on", primary=True, on_click=lambda: apply({"device_on": not state.on}))
             ui.text(status(), color="accent" if state.on else "muted")
             ui.button("Refresh", on_click=lambda: run("read"))
         pages = ["Light", "White", "Color", "More"]
@@ -383,6 +409,6 @@ def render():
 
 @plugin.on_open
 def opened():
-    plugin.set_title("Tapo Local · 0.3.0")
+    plugin.set_title("Tapo Local · 0.3.1")
     show("Light")
     run("toggle" if quick_enabled() else "read")

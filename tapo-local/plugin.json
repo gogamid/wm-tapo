@@ -1,7 +1,7 @@
 {
   "format":"wmkeyboard-plugin","version":1,"apiVersion":5,
   "id":"io.github.gogamid.tapolocal","name":"Tapo Local",
-  "pluginVersion":"0.3.0","author":"gogamid",
+  "pluginVersion":"0.3.1","author":"gogamid",
   "description":"Local L530 control: power, brightness, white temperature, color, presets and effects. Needs WM Keyboard main (cookie commit 6e2a15b) or 0.6.9 final.",
   "language":"python","entry":"main.py","tool":{"icon":"lightbulb"},
   "permissions":["network","network.local","storage"],
