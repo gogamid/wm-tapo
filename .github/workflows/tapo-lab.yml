@@ -2,7 +2,7 @@ name: WM Tapo Lab
 on:
   workflow_dispatch:
   push:
-    paths: ['wm-session.patch', '.github/workflows/tapo-lab.yml']
+    paths: ['lab.patch', '.github/workflows/tapo-lab.yml']
 permissions:
   contents: read
 jobs:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: wasi-master/wmkeyboard
-          ref: 8fec63065cfb119b59cfb3848b82443821103695
+          ref: 6e2a15ba45335d8c0efe4b7a4b102de6596a0eb4
           path: keyboard
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -24,10 +24,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Apply local session support and build side-by-side APK
+      - name: Build upstream main side-by-side with the store keyboard
         working-directory: keyboard
         run: |
-          git apply ../wm-session.patch
+          git apply ../lab.patch
           ./gradlew :app:assembleEnDebug --stacktrace --max-workers=3
       - uses: actions/upload-artifact@v4
         with:
