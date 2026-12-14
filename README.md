@@ -1,27 +1,29 @@
-# Tapo Local & Lamp Shortcut
+# Tapo Local for WM Keyboard
 
-## Tapo Local for WM Keyboard
+Control a Tapo L530 bulb directly from WM Keyboard over local Wi-Fi. **The plugin works on its own.** No helper app, background service, Termux or ADB required.
 
-[Download Tapo Local 0.3.1](https://github.com/gogamid/wm-tapo/releases/download/tapo-local-0.3.1/Tapo-Local.wmplugin) · [Compatibility, setup and tests](tapo-local.md)
+[Download Tapo Local 0.3.1](https://github.com/gogamid/wm-tapo/releases/download/tapo-local-0.3.1/Tapo-Local.wmplugin) · [Full guide and tests](tapo-local.md)
 
-Control power, brightness, white temperature, color, presets and effects directly from the keyboard over Wi-Fi. Tested on a Tapo L530E with a development build of WM Keyboard that supports local session cookies. No bridge or companion app required.
+## Compatibility
 
-## Lamp Shortcut for Android
+Requires WM Keyboard with [local session cookies](https://github.com/wasi-master/wmkeyboard/commit/6e2a15ba45335d8c0efe4b7a4b102de6596a0eb4). Tested on an L530E with upstream development build `551185c3`. WM Keyboard 0.6.8 and the `v0.6.9rc1` tag lack this feature.
 
-Toggle one Tapo L530-series Wi-Fi lamp from Android or WM Keyboard. Runs on the phone and talks directly to the bulb using KLAP v2. No background service, widget, Termux or keyboard plugin.
+## Quick start
 
-[Download the Android APK](https://github.com/gogamid/wm-tapo/releases/latest/download/Lamp-Shortcut.apk)
+1. Connect your phone to the bulb’s Wi-Fi network.
+2. In **Tools → Plugins**, enable plugins and allow risky permissions. Import `Tapo-Local.wmplugin`.
+3. Grant **Network** and **Local network**. In the plugin settings, enter the bulb’s IP address and your TP-Link ID email and password.
+4. Open **Tapo Local** from the keyboard. The first successful connection reads the lamp’s state and clears the email and password fields.
 
-1. Connect the phone to the lamp's Wi-Fi. Open **Lamp Shortcut** and enter the bulb's private IPv4 address and your TP-Link ID. If the lamp is already paired, skip this step.
-2. Tap **Toggle Lamp** to switch it, or **Refresh** to check its state.
-3. In WM Keyboard, add **Custom buttons → App shortcut → Lamp Shortcut**. Assign **Toggle Lamp** to your preferred button or gesture.
+## Controls
 
-If the saved address stops working, the app automatically searches the local network for the paired bulb. Hold **Refresh** to search manually. Discovery uses a TP-Link UDP broadcast on port 20002; guest networks and client isolation may block it. The app verifies the authenticated device ID before saving a new address or switching the lamp. The WM shortcut stays valid.
+| Tab | Controls |
+| --- | --- |
+| Light | Power, brightness slider and quick levels |
+| White | Warm, neutral, cool or 2500–6500 K |
+| Color | Six colors plus hue and saturation sliders |
+| More | Bulb presets, effects, settings and optional toggle on open |
 
-The app saves the address, device ID, MAC address and an authentication-equivalent digest in private app storage, not your email or password. Clear app data to forget the pairing.
+Sliders apply when you lift your finger. If the bulb’s address changes, update **Lamp IP** in the plugin settings.
 
-Each toggle reads the current power state, then sends one explicit power command and checks the signed acknowledgment. The app reuses its authenticated session while Android keeps the process alive. Only reads can retry after a stale session.
-
-### Build Lamp Shortcut
-
-Requires JDK 17+, Android API 35 `android.jar`, R8, `aapt2`, `zip` and `apksigner`. Set `ANDROID_JAR`, `R8_JAR`, `KEYSTORE` and `PASS_FILE` to your local paths, then run `bash build.sh`. Output: `build/Lamp-Shortcut.apk`. Updates require the same signing key.
+For an independent Android power shortcut, see [Lamp Shortcut](lamp-shortcut.md).
