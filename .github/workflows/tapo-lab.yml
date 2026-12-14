@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: wasi-master/wmkeyboard
-          ref: 6e2a15ba45335d8c0efe4b7a4b102de6596a0eb4
+          ref: 551185c36cecca85f5ffd58faf8e1309b565635b
           path: keyboard
           persist-credentials: false
       - uses: actions/setup-java@v4
