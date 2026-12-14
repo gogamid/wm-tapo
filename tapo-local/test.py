@@ -1,5 +1,6 @@
 import klap
 import json
+import main
 
 # Independent AES-CBC vectors from Python cryptography. No user data.
 first = "101112131415161718191a1b1c1d1e1f7c26fdd1387b71ca2b32c7778087933352bceddf1b767f4f9230aa543df6153a"
@@ -23,7 +24,7 @@ def fixture(path, body):
 def test_signed_session():
     client = klap.Session(fixture, bytes(range(16)), bytes(range(32)))
     assert client.request("get_device_info")["device_on"] is True
-    client.request("set_device_info", {"device_on":False})
+    client.request("set_device_info", {"device_on": False})
 
 
 def test_invalid_signature():
@@ -41,11 +42,38 @@ def test_invalid_signature():
 
 
 def test_stock_keyboard():
-    # Any keyboard answer is fine now: the plugin tries the handshake on every
-    # build instead of stopping at a build-specific marker.
-    mock = {"secrets.get":"example", "http.request":{"error":{"kind":"NotImplementedError","message":"no answer"}}}
-    s = plugin_test.session(mock=mock, settings={"lamp":"192.168.1.10","email":"a","password":"b"})
+    # No host answers at all: the point is that the plugin now tries the
+    # handshake on any keyboard instead of stopping at a build-specific marker.
+    mock = {"secrets.get": "example", "http.request": {"error": {"kind": "NotImplementedError", "message": "no answer"}}}
+    s = plugin_test.session(mock=mock, settings={"lamp": "192.168.1.10", "email": "a", "password": "b"})
     r = s.load()
     assert r.ok, r.error
     calls = [c for c in s.calls() if c["op"] == "http.request"]
     assert len(calls) == 1 and calls[0]["args"]["url"].endswith("/app/handshake1"), r.ui
+
+
+def test_read_and_presets():
+    info = {"device_on": True, "brightness": 60, "hue": 355, "saturation": 80,
+            "color_temp": 0, "preset": 2, "dynamic_light_effect_enable": False}
+    main.read_from(info)
+    assert main.state.on is True and main.state.brightness == 60
+    assert main.state.hue == 355 and main.state.kelvin != 0
+    assert main.state.preset == "Preset 2" and main.state.effect is None
+
+    rules = {"preset_state": [
+        {"hue": 0, "saturation": 0, "brightness": 20},
+        {"color_temp": 2700, "brightness": 50},
+        {"hue": 120, "saturation": 100},
+        {"brightness": 0},
+    ]}
+    entries = main.preset_entries(rules)
+    assert [e["name"] for e in entries] == ["Preset 1", "Preset 2", "Preset 3"]
+    assert entries[1]["cmd"] == {"brightness": 50, "color_temp": 2700}
+    assert entries[2]["cmd"] == {"hue": 120, "saturation": 100}
+
+    effects = main.effect_entries({"rule_list": [
+        {"id": "L1", "scene_name": "UGFydHk="},
+        {"id": "L2", "scene_name": "Relax"},
+        {"id": "L3", "scene_name": ""},
+    ]})
+    assert effects == [{"name": "Party", "id": "L1"}, {"name": "Relax", "id": "L2"}]

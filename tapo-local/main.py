@@ -1,9 +1,12 @@
+import base64
 import hashlib
 import secrets
 from wm import plugin, ui, http, secrets as vault
 from klap import Session, sha
 
-state = plugin.state(message="Connecting…", ready=False)
+state = plugin.state(error="", on=None, brightness=50, hue=30, saturation=100,
+                     kelvin=3000, preset=None, effect=None, presets=[], effects=[],
+                     effect_names={}, ready=False)
 active = None
 
 
@@ -19,74 +22,222 @@ def connect(ip, auth):
     return Session(post, secrets.token_bytes(16), auth)
 
 
-def run(action):
+def read_from(info):
+    """Put one get_device_info result on the panel. Pure, so tests drive it."""
+    state.on = info["device_on"]
+    if isinstance(info.get("brightness"), int) and 1 <= info["brightness"] <= 100:
+        state.brightness = info["brightness"]
+    hue = info.get("hue")
+    sat = info.get("saturation")
+    if isinstance(hue, int) and 0 <= hue <= 360:
+        state.hue = hue
+    if isinstance(sat, int) and 0 <= sat <= 100:
+        state.saturation = sat
+    temp = info.get("color_temp")
+    if isinstance(temp, int) and 2500 <= temp <= 6500:
+        state.kelvin = temp
+    preset = info.get("preset")
+    state.preset = ("Preset " + str(preset)) if isinstance(preset, int) and preset > 0 else None
+    if info.get("dynamic_light_effect_enable"):
+        names = state.effect_names
+        state.effect = names.get(info.get("dynamic_light_effect_id"))
+    else:
+        state.effect = None
+    state.ready = True
+
+
+def preset_entries(rules):
+    """Preset buttons from get_preset_rules. Pure, so tests drive it."""
+    entries = []
+    states = rules.get("preset_state")
+    if isinstance(states, list):
+        for i, one in enumerate(states):
+            cmd = {}
+            if isinstance(one.get("brightness"), int) and one["brightness"] > 0:
+                cmd["brightness"] = one["brightness"]
+            if isinstance(one.get("color_temp"), int) and one["color_temp"] >= 2500:
+                cmd["color_temp"] = one["color_temp"]
+            else:
+                if isinstance(one.get("hue"), int):
+                    cmd["hue"] = one["hue"]
+                if isinstance(one.get("saturation"), int):
+                    cmd["saturation"] = one["saturation"]
+            if cmd:
+                entries.append({"name": "Preset " + str(i + 1), "cmd": cmd})
+    return entries
+
+
+def effect_entries(rules):
+    """Effect names from get_dynamic_light_effect_rules. Pure, so tests drive it."""
+    entries = []
+    for rule in rules.get("rule_list") or []:
+        name = rule.get("scene_name")
+        if not isinstance(name, str) or not name:
+            continue
+        try:
+            decoded = base64.b64decode(name).decode()
+        except Exception:
+            decoded = name
+        if decoded and rule.get("id"):
+            entries.append({"name": decoded, "id": rule["id"]})
+    return entries
+
+
+def connect_saved(ip):
+    global active
+    email = (plugin.settings.get("email") or "").strip()
+    password = plugin.settings.get("password")
+    saved = vault.get("paired_hash")
+    pin = vault.get("paired_device")
+    if email and password:
+        auth = sha(hashlib.sha1(email.encode()).digest() + hashlib.sha1(password.encode()).digest())
+    else:
+        if not saved or not pin or email or password:
+            state.error = "Enter both TP-Link fields once in this plugin's settings."
+            return False
+        auth = bytes.fromhex(saved)
+    if not active or active[0] != ip or active[1] != auth:
+        active = [ip, auth, connect(ip, auth)]
+    return True
+
+
+def client():
+    return active[2]
+
+
+def refresh(why):
+    info = client().request("get_device_info")
+    device = info.get("device_id")
+    if not device or not info.get("model", "").startswith("L530"):
+        raise ValueError("Unexpected device at that IP. Nothing changed.")
+    pin = vault.get("paired_device")
+    if pin and device != pin:
+        raise ValueError("A different bulb is at that IP. Nothing changed.")
+    if not vault.get("paired_device"):
+        vault.set("paired_device", device)
+    read_from(info)
+    if why == "pair":
+        vault.set("paired_hash", active[1].hex())
+        plugin.settings.reset("password")
+        plugin.settings.reset("email")
+        state.error = "Paired. Credentials cleared."
+    if not state.presets:
+        try:
+            state.presets = preset_entries(client().request("get_preset_rules"))
+        except ValueError:
+            state.presets = []
+    if not state.effects:
+        try:
+            entries = effect_entries(client().request("get_dynamic_light_effect_rules"))
+            state.effects = [e["name"] for e in entries]
+            state.effect_names = {e["id"]: e["name"] for e in entries}
+        except ValueError:
+            state.effects = []
+            state.effect_names = {}
+
+
+def run(kind):
     global active
     state.ready = False
     try:
         ip = (plugin.settings.get("lamp") or "").strip().removeprefix("http://").rstrip("/")
         parts = ip.split(".")
         if len(parts) != 4 or not all(p.isdigit() and len(p) <= 3 and int(p) <= 255 for p in parts):
-            state.message = "Set the lamp IP in WM Tapo Lab. Stock WM has no local session support."
+            state.error = "Set the lamp IP in this plugin's settings."
             return
         if not (parts[0] == "10" or parts[:2] == ["192", "168"] or
                 (parts[0] == "172" and 16 <= int(parts[1]) <= 31)):
-            state.message = "Use a private Wi-Fi address."
+            state.error = "Use a private Wi-Fi address."
             return
-        email = (plugin.settings.get("email") or "").strip()
-        password = plugin.settings.get("password")
-        pin = vault.get("paired_device")
-        if email and password:
-            auth = sha(hashlib.sha1(email.encode()).digest() + hashlib.sha1(password.encode()).digest())
-        else:
-            saved = vault.get("paired_hash")
-            if not saved or not pin or email or password:
-                state.message = "Enter both TP-Link fields once in WM Tapo Lab settings."
-                return
-            auth = bytes.fromhex(saved)
-        if not active or active[0] != ip or active[1] != auth:
-            active = (ip, auth, connect(ip, auth))
-        client = active[2]
-        info = client.request("get_device_info")
-        device = info.get("device_id")
-        if not device or not info.get("model", "").startswith("L530") or (pin and pin != device):
-            raise ValueError("Unexpected device. Check the IP. No change sent.")
-        on = info["device_on"]
-        if not isinstance(on, bool):
-            raise ValueError("Unknown lamp state.")
-        if email and password:
-            vault.set("paired_hash", auth.hex())
-            vault.set("paired_device", device)
-            plugin.settings.reset("password")
-            plugin.settings.reset("email")
-            action = "read"
-        if action == "toggle":
-            client.request("set_device_info", {"device_on":not on})
-            on = not on
-        state.message = "Lamp on" if on else "Lamp off"
-        state.ready = True
-        if action == "toggle" and plugin.settings.get("quick"):
-            ui.toast(state.message)
+        if not connect_saved(ip):
+            return
+        if kind == "toggle" and state.on is not None:
+            client().request("set_device_info", {"device_on": not state.on})
+        refresh("pair" if plugin.settings.get("email") else "read")
+        if kind == "toggle" and plugin.settings.get("quick"):
+            ui.toast("Lamp on" if state.on else "Lamp off")
             plugin.close()
     except PermissionError:
         active = None
-        state.message = "Allow Network and Local network for Tapo Local."
+        state.error = "Allow Network and Local network for Tapo Local."
     except ValueError as error:
-        active = None
-        state.message = str(error)
+        if "TP-Link fields" in str(error) or "IP" in str(error) or "Wi-Fi address" in str(error):
+            active = None
+        state.error = str(error)
     except Exception as error:
         active = None
-        state.message = "Refresh to check lamp state. " + type(error).__name__
+        state.error = "Refresh to reconnect. " + type(error).__name__
+
+
+def apply(params):
+    try:
+        client().request("set_device_info", params)
+        refresh("read")
+    except Exception as error:
+        state.error = str(error) if isinstance(error, ValueError) else "Change failed. Refresh first. " + type(error).__name__
+
+
+def pick_preset(name):
+    for entry in state.presets:
+        if entry["name"] == name:
+            state.preset = name
+            apply(entry["cmd"])
+            return
+
+
+def pick_effect(name):
+    params = {"enable": name is not None}
+    if name:
+        for rule_id, rule_name in state.effect_names.items():
+            if rule_name == name:
+                params["id"] = rule_id
+    state.effect = name
+    client_apply(params)
+
+
+def client_apply(params):
+    try:
+        client().request("set_dynamic_light_effect_rule_enable", params)
+        refresh("read")
+    except Exception as error:
+        state.error = str(error) if isinstance(error, ValueError) else "Effect failed. Refresh first."
+
+
+def render():
+    with ui.column():
+        with ui.row():
+            ui.button("Refresh", on_click=lambda: run("read"))
+            ui.button("Settings", on_click=plugin.open_settings)
+            ui.button("Close", on_click=plugin.close)
+        if state.error:
+            ui.label(state.error, color="danger")
+            return
+        if not state.ready:
+            ui.text("Connecting…")
+            return
+        with ui.row():
+            ui.button("Turn off" if state.on else "Turn on", primary=True, on_click=lambda: run("toggle"))
+            ui.text(("On" if state.on else "Off") + " · " + str(state.brightness) + "% · " +
+                    (str(state.kelvin) + " K" if state.effect is None else "Effect: " + state.effect))
+        ui.text("Brightness " + str(state.brightness) + " %")
+        ui.slider(state.brightness, min=1, max=100, step=1, on_change=lambda v: setattr(state, "brightness", int(v)))
+        ui.button("Set brightness", on_click=lambda: apply({"brightness": state.brightness}))
+        ui.text("White · Kelvin " + str(state.kelvin))
+        ui.slider(state.kelvin, min=2500, max=6500, step=100, on_change=lambda v: setattr(state, "kelvin", int(v)))
+        ui.button("Set white", on_click=lambda: apply({"color_temp": state.kelvin, "brightness": state.brightness}))
+        ui.text("Color · hue " + str(state.hue) + " saturation " + str(state.saturation) + " %")
+        ui.slider(state.hue, min=0, max=360, step=1, on_change=lambda v: setattr(state, "hue", int(v)))
+        ui.slider(state.saturation, min=0, max=100, step=1, on_change=lambda v: setattr(state, "saturation", int(v)))
+        ui.button("Set color", on_click=lambda: apply({"hue": state.hue, "saturation": state.saturation,
+                                                       "brightness": state.brightness, "color_temp": 0}))
+        if state.presets:
+            ui.text("Presets")
+            ui.chips([e["name"] for e in state.presets], value=state.preset, on_change=pick_preset)
+        if state.effects:
+            ui.text("Effects")
+            ui.chips(["Off"] + state.effects, value=state.effect, on_change=pick_effect)
 
 
 @plugin.on_open
 def opened():
     run("toggle" if plugin.settings.get("quick") else "read")
-
-
-def render():
-    with ui.column():
-        ui.text(state.message)
-        with ui.row():
-            ui.button("Settings", on_click=plugin.open_settings)
-            ui.button("Refresh", on_click=lambda: run("read"))
-            ui.button("Toggle", on_click=lambda: run("toggle"), enabled=state.ready, primary=True)
